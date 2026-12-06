@@ -1,0 +1,269 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  MANAGER
+  DOCTOR
+  RECEPTIONIST
+  PATIENT
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  username     String       @unique
+  passwordHash String
+  role         Role
+  fullName     String
+  phone        String?
+  isActive     Boolean      @default(true)
+  refreshToken String?
+  lastLoginAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  patient      Patient?
+  doctor       Doctor?
+  receivedPayments Payment[] @relation("PaymentReceiver")
+  auditLogs    AuditLog[]
+  approvedInvoices Invoice[] @relation("InvoiceApprover")
+}
+
+model Patient {
+  id                String        @id @default(cuid())
+  userId            String        @unique
+  nationalId        String        @unique
+  gender            Gender?
+  dateOfBirth       DateTime?
+  address           String?
+  medicalHistory    String?
+  allergies         String?
+  chronicConditions String?
+  isActive          Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments      Appointment[]
+  visits            Visit[]
+  invoices          Invoice[]
+}
+
+model Specialty {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  doctors     Doctor[]
+  services    Service[]
+}
+
+model Doctor {
+  id             String           @id @default(cuid())
+  userId         String           @unique
+  specialtyId    String
+  licenseNumber  String           @unique
+  consultationFee Decimal         @db.Decimal(12, 2)
+  bio            String?
+  isActive       Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialty      Specialty        @relation(fields: [specialtyId], references: [id])
+  schedules      DoctorSchedule[]
+  dayOffs        DoctorDayOff[]
+  appointments   Appointment[]
+  visits         Visit[]
+  services       Service[]
+}
+
+model DoctorSchedule {
+  id        String   @id @default(cuid())
+  doctorId  String
+  dayOfWeek Int
+  startTime String
+  endTime   String
+  slotLength Int     @default(30)
+  isActive  Boolean  @default(true)
+  doctor    Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, dayOfWeek, startTime])
+}
+
+model DoctorDayOff {
+  id       String   @id @default(cuid())
+  doctorId String
+  date     DateTime @db.Date
+  reason   String?
+  doctor   Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, date])
+}
+
+model Appointment {
+  id          String            @id @default(cuid())
+  patientId   String
+  doctorId    String
+  bookedById  String?
+  scheduledAt DateTime
+  status      AppointmentStatus @default(BOOKED)
+  reason      String?
+  notes       String?
+  activeSlotKey String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  patient     Patient           @relation(fields: [patientId], references: [id])
+  doctor      Doctor            @relation(fields: [doctorId], references: [id])
+  visit       Visit?
+
+  @@unique([doctorId, activeSlotKey])
+  @@index([patientId, scheduledAt])
+  @@index([doctorId, scheduledAt])
+}
+
+model Visit {
+  id          String   @id @default(cuid())
+  patientId   String
+  doctorId    String
+  appointmentId String? @unique
+  diagnosis   String
+  notes       String?
+  visitedAt   DateTime @default(now())
+  patient     Patient  @relation(fields: [patientId], references: [id])
+  doctor      Doctor   @relation(fields: [doctorId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+  prescriptions Prescription[]
+  invoices    Invoice[]
+}
+
+model Drug {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  description  String?
+  unit         String   @default("tablets")
+  isActive     Boolean  @default(true)
+  prescriptionItems PrescriptionItem[]
+}
+
+model Prescription {
+  id        String   @id @default(cuid())
+  visitId   String
+  issuedAt  DateTime @default(now())
+  notes     String?
+  visit     Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  items     PrescriptionItem[]
+}
+
+model PrescriptionItem {
+  id             String       @id @default(cuid())
+  prescriptionId String
+  drugId         String
+  dosage         String
+  frequency      String
+  duration       String
+  instructions   String?
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  drug           Drug         @relation(fields: [drugId], references: [id])
+}
+
+model Service {
+  id          String    @id @default(cuid())
+  specialtyId String?
+  doctorId    String?   @unique
+  name        String
+  description String?
+  price       Decimal   @db.Decimal(12, 2)
+  isActive    Boolean   @default(true)
+  specialty   Specialty? @relation(fields: [specialtyId], references: [id])
+  doctor      Doctor?   @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  invoiceItems InvoiceItem[]
+}
+
+model Invoice {
+  id                String        @id @default(cuid())
+  invoiceNumber     String        @unique
+  patientId         String
+  visitId           String?
+  discountAmount    Decimal       @default(0) @db.Decimal(12, 2)
+  discountApprovedById String?
+  subtotal          Decimal       @db.Decimal(12, 2)
+  total             Decimal       @db.Decimal(12, 2)
+  status            InvoiceStatus @default(UNPAID)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  patient           Patient       @relation(fields: [patientId], references: [id])
+  visit             Visit?        @relation(fields: [visitId], references: [id])
+  discountApprovedBy User?       @relation("InvoiceApprover", fields: [discountApprovedById], references: [id])
+  items             InvoiceItem[]
+  payments          Payment[]
+}
+
+model InvoiceItem {
+  id        String  @id @default(cuid())
+  invoiceId String
+  serviceId String
+  quantity  Int     @default(1)
+  unitPrice Decimal @db.Decimal(12, 2)
+  lineTotal Decimal @db.Decimal(12, 2)
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  service   Service @relation(fields: [serviceId], references: [id])
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  invoiceId   String
+  receivedById String
+  amount      Decimal       @db.Decimal(12, 2)
+  method      PaymentMethod
+  reference   String?
+  paidAt      DateTime      @default(now())
+  invoice     Invoice       @relation(fields: [invoiceId], references: [id])
+  receivedBy  User          @relation("PaymentReceiver", fields: [receivedById], references: [id])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entityType String
+  entityId  String?
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
