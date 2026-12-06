@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Environment files (keep the example)
+.env
+.env.local
+.env.*.local
+
+# Local PostgreSQL data directory and logs
+.localdb/
+*.log
+pg.log
+npm-debug.log*
+yarn-error.log*
+
+# OS and editor cruft
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
